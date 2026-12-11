@@ -22,6 +22,9 @@ from .pr_bridge import (PrRefused, validate as validate_pr, submit as submit_pr,
 from .workflow_approval import (WorkflowApprovalRefused,
                                 validate as validate_workflow_approval,
                                 approve as approve_fork_workflows)
+from .workflow_enable import (WorkflowEnableRefused, FIELDS as WORKFLOW_ENABLE_FIELDS,
+                              validate as validate_workflow_enable,
+                              enable as enable_fork_workflow)
 from .issue_bridge import IssueRefused, validate as validate_issue, submit as submit_issue
 from .comment_bridge import CommentRefused, validate as validate_comment, submit as submit_comment
 from .security_report_bridge import (
@@ -31,6 +34,11 @@ from .security_report_bridge import (
 from .media_bridge import (MediaRefused, MediaPending, validate as validate_media,
                            assemble as assemble_media, stage as stage_media,
                            verify_staged)
+
+from .secret_provision import (SecretRefused, FIELDS as SECRET_FIELDS,
+                               validate as validate_secret, status as secret_status)
+
+from .transfer import validate_transfer, transfer_repo
 
 API = "https://api.github.com"
 OWNER = os.getenv("RG_OWNER", "mhatipog")
@@ -87,6 +95,8 @@ def parse_intent(body):
     action = value.get("action")
     fields = {
         "status": {"version", "action"},
+        "secret_status": SECRET_FIELDS,
+        "enable_fork_workflow": WORKFLOW_ENABLE_FIELDS,
         "approve_fork_workflows": {"version", "action", "repo", "expected_repo_id", "pr_number",
                                    "expected_pr_author", "expected_head_sha", "run_ids",
                                    "expected_workflow_paths", "acknowledge_untrusted_code_execution"},
@@ -96,6 +106,8 @@ def parse_intent(body):
         "private_copy": {"version", "action", "source", "name", "at"},
         "create_repo": {"version", "action", "name", "visibility", "description", "at"},
         "fork": {"version", "action", "source", "name", "at"},
+        "transfer_repo": {"version", "action", "repo", "target_org", "expected_repo_id",
+                          "expected_org_id", "expected_visibility"},
         "rename_fork": {"version", "action", "repo", "name", "expected_repo_id",
                         "expected_parent", "description"},
         "open_pr": {"version", "action", "fork", "upstream", "head", "base",
@@ -121,6 +133,16 @@ def parse_intent(body):
         raise Refused("Invalid action or unsupported JSON fields")
     if action == "status":
         pass
+    elif action == "secret_status":
+        try:
+            validate_secret(value, OWNER)
+        except SecretRefused as e:
+            raise Refused(str(e)) from None
+    elif action == "enable_fork_workflow":
+        try:
+            validate_workflow_enable(value, OWNER)
+        except WorkflowEnableRefused as e:
+            raise Refused(str(e)) from None
     elif action == "approve_fork_workflows":
         try:
             validate_workflow_approval(value, OWNER)
@@ -181,6 +203,8 @@ def parse_intent(body):
             raise Refused("Forking own account repositories is not supported in v0.2")
         if not isinstance(value.get("name"), str) or not NAME.fullmatch(value["name"]):
             raise Refused("Specify a valid destination fork name")
+    elif action == "transfer_repo":
+        validate_transfer(value, OWNER, Refused)
     elif action == "rename_fork":
         full = safe_repo(value.get("repo"))
         if full.split("/")[0].lower() != OWNER.lower():
@@ -298,11 +322,24 @@ class Control:
 
     def execute(self, value):
         action = value["action"]
+        if action == "secret_status":
+            try:
+                present = secret_status(value, self.admin, OWNER)
+            except SecretRefused as e:
+                raise Refused(str(e)) from None
+            return "Repository Actions secret " + value["name"] + " on " + value["repo"] + ": " + ("present" if present else "missing")
+        if action == "enable_fork_workflow":
+            try:
+                return enable_fork_workflow(value, self.admin, OWNER)
+            except WorkflowEnableRefused as e:
+                raise Refused(str(e)) from None
         if action == "approve_fork_workflows":
             try:
                 return approve_fork_workflows(value, self.admin, OWNER)
             except WorkflowApprovalRefused as e:
                 raise Refused(str(e)) from None
+        if action == "transfer_repo":
+            return transfer_repo(value, self.admin, OWNER, Refused)
         if action == "rename_fork":
             old = value["repo"]
             new = old.split("/")[0] + "/" + value["name"]

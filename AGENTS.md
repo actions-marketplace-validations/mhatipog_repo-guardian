@@ -21,3 +21,11 @@ Actions: `status`, `topics`, `create_repo`, `fork`, `private_copy`, `visibility`
 - Do not autonomously initiate public PR discussion. Only post a PR Conversation reply after the user explicitly approves the exact wording and recipient. Use `comment_pr` with the verified owner-authored open PR, exact head SHA, existing maintainer comment ID/author/body hash and public-exposure acknowledgement. Never post reviews or inline review replies. Check GitHub after execution.
 - Keep private controller's GitHub Actions bot status messages private and **free of upstream PR URLs or `owner/repo#number` references**. Linkable references create unwanted bot events on the public PR. Present verified upstream PR links directly in ChatGPT, not in automation issue comments.
 - Platform-generated GitHub checks and events still display GitHub's own bot identity; this policy controls only messages authored by Repo Guardian.
+
+## Enabling a reviewed workflow on an owned fork
+
+Use `enable_fork_workflow` only after inspecting the owned public fork ID,
+upstream parent, current default branch SHA, exact workflow file and its blob
+SHA. Review the workflow's effects and request owner-authorized activation of
+that specific file. Never enable all inherited workflows to run tests.
+Use the private controller and verify `RG_DONE`; activation is not a CI pass.

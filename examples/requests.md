@@ -93,3 +93,21 @@ or approvals in repositories not owned by the controller owner.
 Use a separate private `RG:` issue for each inspected set of run IDs. A successful
 response only confirms GitHub accepted approval, **not** that the tests passed.
 Review Actions checks afterward, then separately review the PR.
+
+## Enable one reviewed workflow on an owned public fork
+
+Use an exact current default-branch commit SHA and workflow blob SHA from a
+live inspection. Review the workflow and the code it executes, including
+third-party actions, before approving activation.
+
+```json
+{"version":1,"action":"enable_fork_workflow","repo":"mhatipog/axe-core","expected_repo_id":1479879809,"expected_parent":"dequelabs/axe-core","expected_default_sha":"32d9bd503128d4b52d818ca89140c1debe5d70d5","workflow_path":".github/workflows/test.yml","expected_workflow_sha":"46a5f5009768dfb2e7fb9e1e052782dc971df5cf","acknowledge_workflow_execution":true}
+```
+
+The example hashes are historical; inspect again before using. This enables
+only the named workflow through GitHub's documented workflow API. It does not
+change repository-wide Actions policies, dispatch workflows, expose secrets,
+enable deployment or release workflows implicitly, or approve third-party PRs.
+An active workflow does not imply a run has been scheduled or tests passed.
+If GitHub does not expose the workflow before first-time fork activation, use
+the GitHub Actions page manually. Do not retry with broader permissions.

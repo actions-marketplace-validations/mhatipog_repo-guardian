@@ -30,6 +30,7 @@ Repo Guardian also supports **private researcher vulnerability reports** via the
 | Action | How it works |
 | --- | --- |
 | GitHub topics | Add (default), remove or replace topics with REST API; verify result |
+| Actions secret status | Check a named secret's presence in an owned private repository; never retrieves its value |
 | Create repository | Create a new public/private GitHub repository |
 | Public upstream fork | GitHub native fork operation; fork stays public |
 | Public source → private | Standalone private Git copy, preserving branch history and tags; **not a GitHub fork** |
@@ -80,3 +81,7 @@ ChatGPT GitHub connector
 ### Publishing PRs as the owner
 
 Repo Guardian's `open_pr` action only publishes **ready-for-review** upstream PRs (`draft:false`) and checks that the publishing token authenticates as the GitHub owner. Draft requests, bot accounts, and other users are rejected. Repo Guardian never posts comments/reviews on public PRs and avoids cross-referencing PR links in its private GitHub Actions bot status messages. See [AGENTS.md](AGENTS.md) for the policy.
+
+### Actions secrets
+
+[Secret status and secure local provisioning](docs/secret-provisioning.md) supports checking one named secret, and provisioning a missing secret from an authorized local source. GitHub does not expose existing secret values. No secret export or issue-driven secret copying is supported.

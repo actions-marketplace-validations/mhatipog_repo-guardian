@@ -9,6 +9,9 @@ description = "ChatGPT-friendly GitHub repository automation CLI, Action and con
 requires-python = ">=3.11"
 license = {text = "MIT"}
 
+[project.optional-dependencies]
+secret-write = ["PyNaCl>=1.5,<2"]
+
 [project.scripts]
 repo-guardian = "repoguardian.cli:main"
 

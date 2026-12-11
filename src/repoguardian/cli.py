@@ -1,5 +1,6 @@
 """Local command-line interface to Repo Guardian (no private controller required)."""
 import argparse
+import getpass
 import json
 import os
 import sys
@@ -39,6 +40,14 @@ def make_parser():
     impact.add_argument("--callsite", required=True, help="Source path relative to project")
     impact.add_argument("--symbol", required=True, help="Affected API argument or symbol")
     impact.add_argument("--matrix", required=True, help="JSON file recording controlled regression outcomes")
+    for command, help_text in (("secret-status", "Check presence of one repository Actions secret"),
+                               ("secret-provision", "Create missing Actions secret from trusted local input")):
+        sec = commands.add_parser(command, help=help_text)
+        sec.add_argument("repo")
+        sec.add_argument("name")
+        sec.add_argument("--expected-repo-id", type=int, required=True)
+        if command == "secret-provision":
+            sec.add_argument("--stdin", action="store_true", help="Read exact credential bytes from trusted stdin; never echo")
     return parser
 
 
@@ -98,6 +107,28 @@ def main(argv=None):
         return 2
     try:
         controller = Control("cli-local-only", token)
+        if args.command in ("secret-status", "secret-provision"):
+            from .secret_provision import SecretRefused, provision, status
+            request = {"version": 1, "action": "secret_status", "repo": args.repo,
+                       "expected_repo_id": args.expected_repo_id, "name": args.name}
+            try:
+                present = status(request, controller.admin, OWNER)
+                if args.command == "secret-status":
+                    print(json.dumps({"repo": args.repo, "name": args.name, "present": present}))
+                    return 0
+                if present:
+                    raise SecretRefused("Secret already exists; no write performed")
+                if not args.stdin and not sys.stdin.isatty():
+                    raise SecretRefused("Use a trusted interactive terminal or explicit --stdin")
+                credential = (sys.stdin.buffer.read(48 * 1024 + 1) if args.stdin
+                              else getpass.getpass("Credential (not echoed): ").encode("utf-8"))
+                result = provision(request, credential, controller.admin, OWNER)
+                print(json.dumps(result, sort_keys=True))
+                return 0
+            except (SecretRefused, EOFError, OSError):
+                # Do not print exception details from secret-handling paths.
+                print("Repo Guardian: secret operation refused or failed; check target metadata and permissions.", file=sys.stderr)
+                return 1
         request = prepare_request(args, controller)
         if isinstance(request, dict) and ("unchanged" in request or args.command == "inspect"):
             print(json.dumps(request, sort_keys=True))
