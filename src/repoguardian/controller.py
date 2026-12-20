@@ -85,6 +85,42 @@ def request_api(token, method, path, data=None):
         raise Refused("GitHub returned HTTP %s: %s" % (e.code, err)) from None
 
 
+def reply_on_own_issue(value, admin):
+    target = value["upstream"]
+    base = "/repos/" + target
+    thread = base + "/issues/" + str(value["issue_number"])
+    actor = admin("GET", "/user")
+    if actor.get("login") != OWNER or actor.get("type") != "User":
+        raise Refused("Issue replies require the owner's personal token")
+    meta = admin("GET", base)
+    if meta.get("full_name") != target or meta.get("visibility") != "public" or meta.get("archived"):
+        raise Refused("Expected the reviewed public repository")
+    issue = admin("GET", thread)
+    if ("pull_request" in issue or issue.get("locked") or issue.get("id") != value["issue_id"]
+            or issue.get("user", {}).get("id") != actor["id"]
+            or issue.get("url") != "https://api.github.com" + thread):
+        raise Refused("Expected an unlocked issue opened by the owner")
+    comments = admin("GET", thread + "/comments?per_page=100")
+    if not isinstance(comments, list) or not comments or len(comments) != issue.get("comments"):
+        raise Refused("Expected a complete thread of 1-100 comments")
+    for item in comments:
+        if item["user"]["id"] == actor["id"] and item["body"] == value["body"]:
+            return "Verified existing issue reply " + str(item["id"])
+    prior = comments[-1]
+    if (prior["id"] != value["reply_to_comment_id"]
+            or prior["user"]["login"] != value["expected_comment_author"]
+            or hashlib.sha256(prior["body"].encode()).hexdigest() != value["expected_comment_sha256"]):
+        raise Refused("Latest issue comment changed")
+    created = admin("POST", thread + "/comments", {"body": value["body"]})
+    if type(created.get("id")) is not int:
+        raise Refused("Missing posted comment ID")
+    posted = admin("GET", base + "/issues/comments/" + str(created["id"]))
+    if (posted.get("issue_url") != issue["url"] or posted.get("body") != value["body"]
+            or posted.get("user", {}).get("id") != actor["id"]):
+        raise Refused("Could not verify posted reply")
+    return "Verified issue reply " + str(created["id"])
+
+
 def parse_intent(body):
     try:
         value = json.loads(body)
@@ -114,6 +150,9 @@ def parse_intent(body):
                     "expected_head_sha", "title", "body", "draft", "acknowledge_public_exposure"},
         "open_issue": {"version", "action", "fork", "upstream", "head",
                        "expected_head_sha", "title", "body", "acknowledge_public_exposure"},
+        "reply_own_issue": {"version", "action", "upstream", "issue_number", "issue_id",
+                            "reply_to_comment_id", "expected_comment_author",
+                            "expected_comment_sha256", "body", "acknowledge_public_exposure"},
         "comment_pr": {"version", "action", "fork", "upstream", "pr_number",
                        "expected_head_sha", "reply_to_comment_id", "expected_comment_author",
                        "expected_comment_sha256", "body", "acknowledge_public_exposure"},
@@ -232,6 +271,22 @@ def parse_intent(body):
             validate_issue(value, OWNER)
         except IssueRefused as e:
             raise Refused(str(e)) from None
+    elif action == "reply_own_issue":
+        safe_repo(value.get("upstream"))
+        for key in ("issue_number", "issue_id", "reply_to_comment_id"):
+            if type(value.get(key)) is not int or value[key] < 1:
+                raise Refused("Expected positive issue and comment identifiers")
+        body = value.get("body")
+        author = value.get("expected_comment_author")
+        sha = value.get("expected_comment_sha256")
+        if (not isinstance(author, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", author)
+                or author.lower() == OWNER.lower() or not isinstance(sha, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", sha)):
+            raise Refused("Expected reviewed comment author and SHA-256")
+        if (value.get("acknowledge_public_exposure") is not True or not isinstance(body, str)
+                or not 20 <= len(body) <= 1000 or body.strip() != body
+                or any(not c.isprintable() and c not in "\n\t" for c in body)):
+            raise Refused("Expected approved public reply of 20-1000 characters")
     elif action in ("comment_pr", "reply_pr_review"):
         try:
             validate_comment(value, OWNER)
@@ -529,6 +584,9 @@ class Control:
                 return submit_issue(value, self.admin, OWNER)
             except IssueRefused as e:
                 raise Refused(str(e)) from None
+
+        if action == "reply_own_issue":
+            return reply_on_own_issue(value, self.admin)
 
         if action in ("comment_pr", "reply_pr_review"):
             try:
